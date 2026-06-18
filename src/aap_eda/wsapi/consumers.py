@@ -98,6 +98,16 @@ DATETIME_FORMAT = "%Y-%m-%dT%H:%M:%S.%f%z"
 
 
 class AnsibleRulebookConsumer(AsyncWebsocketConsumer):
+    async def websocket_connect(self, message):
+        user = self.scope.get("user")
+        if not user or not getattr(user, "is_service_account", False):
+            logger.warning(
+                "Rejected websocket connection from non-service-account user"
+            )
+            await self.close(code=4003)
+            return
+        await super().websocket_connect(message)
+
     async def receive(self, text_data=None, bytes_data=None):
         data = json.loads(text_data)
 

@@ -199,9 +199,14 @@ async def test_handle_workers_with_controller_info(
 async def test_handle_workers_with_validation_errors(
     default_organization: models.Organization,
 ):
+    service_user = await database_sync_to_async(models.User.objects.create)(
+        username="_token_service_user_validation",
+        is_service_account=True,
+    )
     communicator = WebsocketCommunicator(
         AnsibleRulebookConsumer.as_asgi(), "ws/"
     )
+    communicator.scope["user"] = service_user
     connected, _ = await communicator.connect(timeout=3)
     assert connected
 
@@ -1081,9 +1086,14 @@ def _prepare_job_instance():
 
 @pytest_asyncio.fixture(scope="function")
 async def ws_communicator() -> Generator[WebsocketCommunicator, None, None]:
+    service_user = await database_sync_to_async(models.User.objects.create)(
+        username="_token_service_user",
+        is_service_account=True,
+    )
     communicator = WebsocketCommunicator(
         AnsibleRulebookConsumer.as_asgi(), "ws/"
     )
+    communicator.scope["user"] = service_user
     connected, _ = await communicator.connect()
     assert connected
 
@@ -1097,6 +1107,31 @@ async def ws_communicator() -> Generator[WebsocketCommunicator, None, None]:
     except asyncio.CancelledError:
         # Task was already cancelled, nothing more to do
         pass
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_ws_rejects_non_service_account_user():
+    regular_user = await database_sync_to_async(models.User.objects.create)(
+        username="regular_user",
+        is_service_account=False,
+    )
+    communicator = WebsocketCommunicator(
+        AnsibleRulebookConsumer.as_asgi(), "ws/"
+    )
+    communicator.scope["user"] = regular_user
+    connected, code = await communicator.connect()
+    assert not connected
+    assert code == 4003
+
+
+@pytest.mark.django_db(transaction=True)
+async def test_ws_rejects_anonymous_user():
+    communicator = WebsocketCommunicator(
+        AnsibleRulebookConsumer.as_asgi(), "ws/"
+    )
+    connected, code = await communicator.connect()
+    assert not connected
+    assert code == 4003
 
 
 def create_action_payload(
